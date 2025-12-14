@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>.......</title>
+
+<style>
+body{
+  margin:0;
+  font-family:Arial,sans-serif;
+  background:#f8f9fa;
+  color:#111;
+}
+#gen{
+  max-width:900px;
+  margin:40px auto;
+  padding:20px;
+  background:#fff;
+  border-radius:10px;
+  border:1px solid #ddd;
+}
+input{
+  padding:8px;
+  width:60%;
+  border-radius:6px;
+  border:1px solid #bbb;
+  margin:6px 0;
+}
+button{
+  background:#0366d6;
+  color:#fff;
+  border:0;
+  padding:9px 14px;
+  border-radius:6px;
+  cursor:pointer;
+}
+#out{
+  margin-top:12px;
+  word-break:break-all;
+  color:#0366d6;
+}
+
+/* Redirect UI */
+#redirect{
+  display:none;
+  height:100vh;
+  align-items:center;
+  justify-content:center;
+}
+.box{
+  background:#fff;
+  padding:40px;
+  border-radius:12px;
+  box-shadow:0 0 10px rgba(0,0,0,.1);
+  text-align:center;
+  max-width:420px;
+}
+.spinner{
+  width:40px;
+  height:40px;
+  border:4px solid #eee;
+  border-top:4px solid #2563eb;
+  border-radius:50%;
+  animation:spin 1s linear infinite;
+  margin:20px auto;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hidden{display:none}
+a.btn{
+  display:inline-block;
+  margin-top:18px;
+  padding:12px 25px;
+  background:#2563eb;
+  color:#fff;
+  text-decoration:none;
+  border-radius:6px;
+}
+</style>
+</head>
+
+<body>
+
+<!-- GENERATOR -->
+<div id="gen">
+  <h2>Create Secure Encrypted Redirect</h2>
+  <input id="u" type="text" placeholder="Enter destination URL"><br>
+  <input id="d" type="number" placeholder="Days"><br>
+  <input id="h" type="number" placeholder="Hours"><br>
+  <input id="m" type="number" placeholder="Minutes"><br>
+  <button onclick="G()">Generate Link</button>
+  <div id="out"></div>
+</div>
+
+<!-- REDIRECT UI -->
+<div id="redirect">
+  <div class="box">
+    <h2>Verifying your request…</h2>
+    <div class="spinner"></div>
+    <p id="status">Please wait</p>
+    <a id="fallback" class="btn hidden">Continue manually</a>
+  </div>
+</div>
+
+<script>
+/* ---------- helpers ---------- */
+const te=new TextEncoder(), td=new TextDecoder();
+const a2b=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+const b2a=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+async function K(){return crypto.subtle.generateKey({name:"AES-GCM",length:256},true,["encrypt","decrypt"]);}
+
+/* ---------- encrypt ---------- */
+async function ENC(p){
+  const k1=await K(), i1=crypto.getRandomValues(new Uint8Array(12));
+  const s1=await crypto.subtle.encrypt({name:"AES-GCM",iv:i1},k1,te.encode(JSON.stringify(p)));
+  const r1=await crypto.subtle.exportKey("raw",k1);
+
+  const k2=await K(), i2=crypto.getRandomValues(new Uint8Array(12));
+  const s2=await crypto.subtle.encrypt({name:"AES-GCM",iv:i2},k2,s1);
+  const r2=await crypto.subtle.exportKey("raw",k2);
+
+  return [b2a(s2),b2a(i2),b2a(r2),b2a(i1),b2a(r1)].map(x=>btoa(x)).join(".");
+}
+
+/* ---------- decrypt ---------- */
+async function DEC(w){
+  try{
+    const p=w.split(".").map(atob);
+    const [e2,i2,k2,i1,k1]=p;
+    const K2=await crypto.subtle.importKey("raw",a2b(k2),"AES-GCM",false,["decrypt"]);
+    const L1=await crypto.subtle.decrypt({name:"AES-GCM",iv:a2b(i2)},K2,a2b(e2));
+    const K1=await crypto.subtle.importKey("raw",a2b(k1),"AES-GCM",false,["decrypt"]);
+    const raw=await crypto.subtle.decrypt({name:"AES-GCM",iv:a2b(i1)},K1,L1);
+    return JSON.parse(td.decode(raw));
+  }catch{return null;}
+}
+
+/* ---------- generate ---------- */
+async function G(){
+  const u=document.getElementById("u").value.trim();
+  if(!u) return alert("Enter URL");
+
+  const d=+document.getElementById("d").value||0;
+  const h=+document.getElementById("h").value||0;
+  const m=+document.getElementById("m").value||0;
+  const expire=(d||h||m)?Date.now()+(((d*24+h)*60+m)*60000):0;
+
+  const p={u,r:crypto.randomUUID(),t:Date.now(),expire};
+  const enc=await ENC(p);
+  const link=`${location.origin}${location.pathname}?w=${encodeURIComponent(enc)}`;
+
+  document.getElementById("out").innerHTML=
+    `<b>Generated:</b><br><a href="${link}" target="_blank">${link}</a>`;
+}
+
+/* ---------- redirect mode ---------- */
+(async()=>{
+  const w=new URLSearchParams(location.search).get("w");
+  if(!w) return;
+
+  document.getElementById("gen").remove();
+  document.getElementById("redirect").style.display="flex";
+
+  const status=document.getElementById("status");
+  const btn=document.getElementById("fallback");
+
+  const payload=await DEC(decodeURIComponent(w));
+  if(!payload || !payload.u){
+    status.textContent="Invalid or corrupted link.";
+    return;
+  }
+
+  if(payload.expire && Date.now()>payload.expire){
+    status.textContent="This link has expired.";
+    return;
+  }
+
+  const dest=payload.u + location.hash;
+  btn.href=dest;
+  btn.classList.remove("hidden");
+
+  setTimeout(()=>location.replace(dest),2000);
+})();
+</script>
+
+</body>
+</html>
